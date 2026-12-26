@@ -58,6 +58,8 @@ void NavienLink::parse_control_packet(){
 void NavienLink::parse_status_packet(){
   switch(this->recv_buffer.hdr.dst){
   case PACKET_DST_WATER:
+    // NHB-H reads through byte 39. Reject truncated reports before any visitor.
+    if (recv_buffer.hdr.len < sizeof(WATER_DATA)) return;
     ESP_LOGD(TAG, "SRC:0x%02X B8: 0x%02X, B32: 0x%02X, r_enabled: 0x%02X",
              this->recv_buffer.hdr.src,
              this->recv_buffer.water.unknown_06,
@@ -67,6 +69,7 @@ void NavienLink::parse_status_packet(){
       if (visitors_[i]) visitors_[i]->on_water(recv_buffer.water, recv_buffer.hdr.src);
     break;
   case PACKET_DST_GAS:
+    if (recv_buffer.hdr.len <= offsetof(GAS_DATA, cumulative_sh_usage_hours_hi)) return;
     ESP_LOGD(TAG, "SRC:0x%02X => Gas", this->recv_buffer.hdr.src);
     for (uint8_t i = 0; i < NAVIEN_CASCADE_MAX; ++i)
       if (visitors_[i]) visitors_[i]->on_gas(recv_buffer.gas, recv_buffer.hdr.src);
