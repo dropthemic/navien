@@ -123,12 +123,12 @@ static void test_lengths() {
       } else {
         assert(link.state() == INITIAL && uart.available() == 0);
         assert(link.queued() == 2 && uart.writes == 0 && uart.reads == 1);
-        assert(first.errors == 1 && second.errors == 1);
+        assert(first.errors == 0 && second.errors == 0);
         uart.append(WATER_FRAME, sizeof(WATER_FRAME));
         link.receive();
         assert(link.state() == INITIAL && link.queued() == 1 && uart.writes == 1);
         assert(first.water_count == 1 && second.water_count == 1);
-        assert(first.errors == 1 && second.errors == 1);
+        assert(first.errors == 0 && second.errors == 0);
         assert_turn_on(uart);
       }
     }
@@ -146,7 +146,7 @@ static void test_lengths() {
   uart.append(noise, sizeof(noise));
   uart.append(WATER_FRAME, sizeof(WATER_FRAME));
   link.receive();
-  assert(visitor.errors == 2 && visitor.water_count == 1);
+  assert(visitor.errors == 0 && visitor.water_count == 1);
   assert(link.queued() == 1 && uart.writes == 1 && uart.available() == 0);
 }
 
@@ -203,7 +203,7 @@ static void test_packets() {
   uart.append(NAVILINK_PRESENT, sizeof(NAVILINK_PRESENT));
   uart.input[uart.size - 1] ^= 1;
   link.receive();
-  assert(!link.is_other_navilink_installed() && visitor.errors == 1);
+  assert(!link.is_other_navilink_installed() && visitor.errors == 0);
   uart.append(NAVILINK_PRESENT, sizeof(NAVILINK_PRESENT));
   link.receive();
   assert(link.is_other_navilink_installed());

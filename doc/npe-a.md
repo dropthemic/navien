@@ -30,7 +30,7 @@ HISTORY follows an edge unless there was an ON request and the last local recirc
 - crc contains up to five errors as status (S) or control (C), age / delay since last presence write. A dash indicates no known previous write.
 - gap_after_tx flags a water interval of at least 600 ms across a presence write at the edge. It cannot establish packet loss or a collision.
 
-Run `sh tests/run.sh` and `sh tests/test-history.sh` on a workstation with a C++17 compiler. See [field observations](npe-a-observations.md) for the original symptom and validation criteria.
+Run `sh tests/run.sh` and `sh tests/test-history.sh` plus `sh tests/test-startup.sh` on a workstation with a C++17 compiler. See [field observations](npe-a-observations.md) for the original symptom and validation criteria.
 
 ## Example from the upstream water fixture
 
@@ -41,3 +41,18 @@ F7 05 50 50 90 22 42 00 00 25 14 56 49 49 00 00
 ```
 
 In WATER_FRAME from tests/frames.h, zero-based byte 5 is 0x22 (34 payload bytes). Byte 8 is 0x00 (idle). Byte 33 is 0x02, so scheduled recirculation is allowed even though the heating mode is idle. These are unscaled bit fields. Byte 40 is the checksum. The length guard runs before any visitor reads fields, including the NHB-H fields at offsets 35 and 39.
+
+## Startup and connection health
+
+Add this optional text entity alongside `command_mode_status` on the Navien sensor:
+
+```yaml
+transmission_timing:
+  name: "${friendly_name} Transmission Timing"
+```
+
+Command Mode retains its existing values. Transmission Timing reports the shared bus policy. Auto and forced NaviLink start at `awaiting_model`. They wait for a recognized primary model in a valid gas report before sending replies or encoding requests. An unknown model leaves startup passive. Only the most recent pending request per category is retained, and requests expire at eight seconds. Explicit legacy mode starts immediately.
+
+The selected policy is `legacy`, `periodic` or (on the experimental branch for an original NPE) `status_synchronized`. BOOT and OFF->ON include `timing=`. Check the entity after connecting because startup messages can be missed.
+
+A single invalid length, checksum failure or interrupted read does not clear sensor readings. Connection Status goes OFF after a polling interval without valid reports for this unit (default poll interval 5 seconds). The last readings remain visible. Check Connection Status before acting on them. Each group resumes publishing only with fresh data. A gas report alone cannot confirm pump status.

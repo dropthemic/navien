@@ -68,7 +68,7 @@ void NavienLink::parse_status_packet(){
       return;
     }
     if (recv_buffer.hdr.src == PACKET_SRC_STATUS) {
-      recirc_watch.water_status(recv_buffer.water, other_navilink_installed, esphome::millis());
+      recirc_watch.water_status(recv_buffer.water, other_navilink_installed, esphome::millis(), transmission_timing());
     }
     ESP_LOGD(TAG, "SRC:0x%02X B8: 0x%02X, B32: 0x%02X, r_enabled: 0x%02X",
              this->recv_buffer.hdr.src,
@@ -129,7 +129,6 @@ void NavienLink::parse_packet(){
     if (crc_c != crc_r){
       if (recirc_watch.off) recirc_watch.checksum_error(esphome::millis(), 'C');
       else ESP_LOGE(TAG, "Invalid checksum from 0x%02X", (unsigned) recv_buffer.hdr.src);
-      this->on_error();
       break;
     }
     parse_control_packet();
@@ -162,7 +161,7 @@ void NavienLink::receive() {
     if (this->navilink_timing_) this->maybe_transmit();
     return;
   }
-  if (this->navilink_timing_) this->last_rx_ms_ = esphome::millis();
+  if (this->awaiting_model_ || this->navilink_timing_) this->last_rx_ms_ = esphome::millis();
 
   ESP_LOGV(TAG, "%d bytes available", available);
   while (available) {
@@ -204,7 +203,6 @@ void NavienLink::receive() {
           if (recirc_watch.off) ++recirc_watch.window.bad_len;
           else ESP_LOGW(TAG, "Rejecting oversized packet payload: %u bytes", (unsigned) this->recv_buffer.hdr.len);
           this->recv_state = INITIAL;
-          this->on_error();
           available = uart->available();
           break;
         }
@@ -223,8 +221,8 @@ void NavienLink::receive() {
         }
         ESP_LOGV(TAG, "Got Packet => %d bytes", len + HDR_SIZE);
 
-        if (this->navilink_timing_) {
-          // NaviLink timing: all transmissions happen in maybe_transmit() once the bus is idle.
+        if (this->awaiting_model_ || this->navilink_timing_) {
+          // Never use the legacy immediate reply while waiting for the primary gas report.
         } else if (!this->cmd_buffer.empty()) {
           // There are queued commands. Only send when we are sure the bus is clear to avoid collisions.
           if (!this->other_navilink_installed || std::memcmp(this->recv_buffer.raw_data, NAVILINK_PRESENT, 5) == 0) {
@@ -326,7 +324,9 @@ void NavienLink::send_sh_set_temp_cmd(float temp){
 }
 
 void NavienLink::set_navilink_timing(bool enable){
-  if (enable == this->navilink_timing_) return;
+  const bool was_awaiting = this->awaiting_model_;
+  this->awaiting_model_ = false;
+  if (!was_awaiting && enable == this->navilink_timing_) return;
   this->navilink_timing_ = enable;
   ESP_LOGI(TAG, "Command mode: %s", enable ? "navilink (bus-idle timing, tokenized commands)" : "legacy");
 }
@@ -342,7 +342,7 @@ void NavienLink::set_navilink_timing(bool enable){
  *  - space control commands at least CMD_SPACING_MS apart
  */
 void NavienLink::maybe_transmit(){
-  if (this->recv_state != INITIAL || this->other_navilink_installed) return;
+  if (this->awaiting_model_ || this->recv_state != INITIAL || this->other_navilink_installed) return;
   const uint32_t now = esphome::millis();
   if (now - this->last_rx_ms_ < BUS_SILENCE_MS) return;
   if (this->last_announce_ms_ == 0 || now - this->last_announce_ms_ >= ANNOUNCE_INTERVAL_MS) {

@@ -75,6 +75,7 @@ CONF_DAYS_SINCE_INSTALL         = "days_since_install"
 CONF_SRC                        = "src"
 CONF_COMMAND_MODE               = "command_mode"
 CONF_COMMAND_MODE_STATUS        = "command_mode_status"
+CONF_TRANSMISSION_TIMING = "transmission_timing"
 COMMAND_MODES = {"auto": 0, "legacy": 1, "navilink": 2}
 CONF_OTHER_NAVILINK_INSTALLED   = "other_navilink_installed"
 CONF_ERROR_CODE                 = "error_code"
@@ -218,6 +219,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_REAL_TIME): cv.boolean,
             cv.Optional(CONF_SRC): cv.int_range(min=0, max=15),
             cv.Optional(CONF_COMMAND_MODE, default="auto"): cv.one_of(*COMMAND_MODES, lower=True),
+            cv.Optional(CONF_TRANSMISSION_TIMING): text_sensor.text_sensor_schema(
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+                icon="mdi:timer-outline",
+            ),
             cv.Optional(CONF_COMMAND_MODE_STATUS): text_sensor.text_sensor_schema(
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
                 icon="mdi:swap-horizontal",
@@ -295,6 +300,10 @@ async def to_code(config):
         sens = await binary_sensor.new_binary_sensor(config[CONF_CONN_STATUS])
         cg.add(var.set_conn_status_sensor(sens))
         
+    if CONF_TRANSMISSION_TIMING in config:
+        sens = await text_sensor.new_text_sensor(config[CONF_TRANSMISSION_TIMING])
+        cg.add(var.set_transmission_timing_sensor(sens))
+
     if CONF_COMMAND_MODE_STATUS in config:
         sens = await text_sensor.new_text_sensor(config[CONF_COMMAND_MODE_STATUS])
         cg.add(var.set_command_mode_sensor(sens))

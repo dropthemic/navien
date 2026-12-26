@@ -136,6 +136,12 @@ public:
   void send_scheduled_recirculation_on_cmd();
   void send_scheduled_recirculation_off_cmd();
   // Select NaviLink-style bus timing + tokenized recirculation commands (see maybe_transmit()).
+  void await_primary_model() { awaiting_model_ = true; }
+  bool awaiting_model() const { return awaiting_model_; }
+  const char *transmission_timing() const {
+    if (awaiting_model_) return "awaiting_model";
+    return navilink_timing_ ? "periodic" : "legacy";
+  }
   void set_navilink_timing(bool enable);
   bool get_navilink_timing() const { return navilink_timing_; }
   void send_dhw_set_temp_cmd(float temp);
@@ -227,6 +233,7 @@ protected:
   static constexpr uint8_t POWER_REPEATS = 5;     // NaviLink sends 5
   static constexpr uint8_t SETPOINT_REPEATS = 5;  // NaviLink sends 9-10
   bool navilink_timing_{false};
+  bool awaiting_model_{false};
   uint32_t last_rx_ms_{0};
   uint32_t last_announce_ms_{0};
   uint32_t last_cmd_ms_{0};

@@ -23,7 +23,7 @@ int main() {
   WATER_DATA w{};
   auto report = [&](uint32_t t, uint8_t flags) {
     w.recirculation_enabled = flags;
-    watch.water_status(w, false, t);
+    watch.water_status(w, false, t, "periodic");
   };
   report(1, 2);
   watch.requested(false, 2);
@@ -35,6 +35,7 @@ int main() {
   assert(lines.empty());
   report(5300, 2);
   assert(lines.size() == 2);
+  assert(lines.front().find("timing=periodic") != std::string::npos);
   assert(lines.back() == "HISTORY up_ms=5300 flags=02 gap_after_tx=1 "
     "p=[420/800,820/400,1220/400,1620/400,2020/400] "
     "w=[800/00,1200/00,1600/00,2000/00,2400/00,2800/00,3200/00,3600/00,4000/00,4400/00] "
@@ -53,6 +54,7 @@ int main() {
   report(UINT32_MAX - 699, 1);
   watch.checksum_error(UINT32_MAX - 599, 'S');
   for (unsigned i = 0; i < 6; ++i) watch.announced(UINT32_MAX - 399 + i * 10);
+  assert(lines.back().find("BOOT ") == 0 && lines.back().find("timing=periodic") != std::string::npos);
   report(100, 2);
   assert(lines.back().find("p=[450/800,460/800,470/800,480/800,490/800] w=[800/01] crc=[S700/-]") != std::string::npos);
 }
