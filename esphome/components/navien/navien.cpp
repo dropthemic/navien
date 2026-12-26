@@ -306,6 +306,8 @@ void NavienBase::check_recirc_target_(bool allowed) {
     this->state.gas.sh_outlet_temp = NavienLink::t2c(gas.sh_outlet_temp);
     this->state.gas.sh_return_temp = NavienLink::t2c(gas.sh_return_temp);
     this->state.gas.outdoor_temp = NavienLink::ot2c(gas.outdoor_temp);
+    // Preserve unsupported model IDs for display without changing command routing.
+    if (gas.device_type != NO_DEVICE) reported_device_type_ = gas.device_type;
     if (gas.device_type > NO_DEVICE && gas.device_type <= NHB_H) {
       this->state.device_type = static_cast<DEVICE_TYPE>(gas.device_type);
       if (navien_link_ && src_ == 0) {
@@ -471,7 +473,7 @@ void NavienBase::check_recirc_target_(bool allowed) {
       this->gas_total_sensor->publish_state(this->state.gas.accumulated_gas_usage);
 
     if (this->device_type_sensor != nullptr){
-      std::string device_type_str = device_type_to_str(this->state.device_type);
+      std::string device_type_str = device_type_to_str(reported_device_type_);
       this->device_type_sensor->publish_state(device_type_str);
     }
     if (this->heat_capacity_sensor != nullptr)
@@ -596,7 +598,7 @@ void NavienBase::check_recirc_target_(bool allowed) {
     }
   }
 
-  std::string Navien::device_type_to_str(DEVICE_TYPE type) {
+  std::string Navien::device_type_to_str(uint8_t type) {
     switch(type){
       case NO_DEVICE:
         return "No Device";
