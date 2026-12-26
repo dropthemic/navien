@@ -182,6 +182,17 @@ inline const char *navien_log_name(const EntityBase *entity) {
     void send_scheduled_recirculation_on_cmd();
     void send_scheduled_recirculation_off_cmd();
   protected:
+    // Store intent only. Select wire encoding after primary model detection.
+    enum class Intent : uint8_t { Power, Recirc, Dhw, SpaceHeat, HotButton };
+    struct Pending { Intent kind; float value; uint32_t at; };
+    static constexpr uint32_t STARTUP_LIMIT_MS = 8000;
+    Pending pending_[5]{};
+    uint8_t pending_count_{0};
+    bool defer_(Intent kind, float value);
+    void process_pending_();
+    void publish_timing_();
+    const char *published_timing_{nullptr};
+    text_sensor::TextSensor *timing_sensor_{nullptr};
     void track_recirc_target_(int8_t target);
     void check_recirc_target_(bool allowed);
     static constexpr uint32_t RECIRC_CONFIRM_MS = 8000;
@@ -210,6 +221,7 @@ inline const char *navien_log_name(const EntityBase *entity) {
     void set_heating_mode_sensor(text_sensor::TextSensor *sensor) { heating_mode_sensor = sensor; }
     void set_conn_status_sensor(binary_sensor::BinarySensor *sensor) { conn_status_sensor = sensor; }
     void set_recirc_mode_sensor(text_sensor::TextSensor *sensor) { recirc_mode_sensor = sensor; }
+    void set_transmission_timing_sensor(text_sensor::TextSensor *sensor) { timing_sensor_ = sensor; }
     void set_command_mode_sensor(text_sensor::TextSensor *sensor) { command_mode_sensor = sensor; }
     void set_sh_set_temp_sensor(sensor::Sensor *sensor) { sh_set_temp_sensor = sensor; }
     void set_sh_outlet_temp_sensor(sensor::Sensor *sensor) { sh_outlet_temp_sensor = sensor; }
@@ -320,8 +332,6 @@ inline const char *navien_log_name(const EntityBase *entity) {
   class Navien : public PollingComponent, public NavienBase {
   public:
     Navien() {
-      updated_cnt = 0;
-      received_cnt = 0;
       is_connected = false;
       navien_link_ = nullptr;
     }
@@ -384,22 +394,9 @@ inline const char *navien_log_name(const EntityBase *entity) {
     virtual void on_error();
 
   protected:
-  /**
-   * These two variabls keep track of how many updates
-   * have we received from Navien and how many we sent updates
-   * to HA. The former should be > the latter if we keep receiving
-   * statuses from navien since the last update to HA, which means we
-   * are connected.
-   */
-    // How many packets were received
-    uint32_t received_cnt;
-
-    // How many packets were updated
-    uint32_t updated_cnt;
-
-
-    // true if connected to Navien.
-    // otherwie - false.
+    // Publish each group only if it received valid data since the last poll.
+    bool fresh_water_{false};
+    bool fresh_gas_{false};
     bool is_connected;
 
   public:

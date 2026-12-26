@@ -68,7 +68,7 @@ void NavienLink::parse_status_packet(){
       return;
     }
     if (recv_buffer.hdr.src == PACKET_SRC_STATUS) {
-      recirc_watch.water_status(recv_buffer.water, other_navilink_installed, esphome::millis());
+      recirc_watch.water_status(recv_buffer.water, other_navilink_installed, esphome::millis(), transmission_timing());
     }
     ESP_LOGD(TAG, "SRC:0x%02X B8: 0x%02X, B32: 0x%02X, r_enabled: 0x%02X",
              this->recv_buffer.hdr.src,
@@ -136,7 +136,6 @@ void NavienLink::parse_packet(){
     if (crc_c != crc_r){
       if (recirc_watch.off) recirc_watch.checksum_error(esphome::millis(), 'C');
       else ESP_LOGE(TAG, "Invalid checksum from 0x%02X", (unsigned) recv_buffer.hdr.src);
-      this->on_error();
       break;
     }
     parse_control_packet();
@@ -213,7 +212,6 @@ void NavienLink::receive() {
           if (recirc_watch.off) ++recirc_watch.window.bad_len;
           else ESP_LOGW(TAG, "Rejecting oversized packet payload: %u bytes", (unsigned) this->recv_buffer.hdr.len);
           this->recv_state = INITIAL;
-          this->on_error();
           available = uart->available();
           break;
         }
@@ -233,8 +231,8 @@ void NavienLink::receive() {
         this->last_rx_ms_ = esphome::millis();
         ESP_LOGV(TAG, "Got Packet => %d bytes", len + HDR_SIZE);
 
-        if (this->navilink_timing_) {
-          // NaviLink timing: all transmissions happen in maybe_transmit() once the bus is idle.
+        if (this->awaiting_model_ || this->navilink_timing_) {
+          // Never use the legacy immediate reply while waiting for the primary gas report.
         } else if (!this->cmd_buffer.empty()) {
           // There are queued commands. Only send when we are sure the bus is clear to avoid collisions.
           if (!this->other_navilink_installed || std::memcmp(this->recv_buffer.raw_data, NAVILINK_PRESENT, 5) == 0) {
@@ -336,9 +334,10 @@ void NavienLink::send_sh_set_temp_cmd(float temp){
 }
 
 void NavienLink::set_navilink_timing(bool enable, bool sync_to_status){
+  const bool was_awaiting = this->awaiting_model_;
   this->awaiting_model_ = false;
   const bool sync = enable && sync_to_status;
-  if (enable == this->navilink_timing_ && sync == this->sync_to_status_) return;
+  if (!was_awaiting && enable == this->navilink_timing_ && sync == this->sync_to_status_) return;
   this->navilink_timing_ = enable;
   this->sync_to_status_ = sync;
   this->reply_pending_ = false;

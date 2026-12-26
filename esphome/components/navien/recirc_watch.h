@@ -155,7 +155,7 @@ struct RecircWatch {
     }
   }
 
-  void water_status(const WATER_DATA &w, bool other, uint32_t now) {
+  void water_status(const WATER_DATA &w, bool other, uint32_t now, const char *timing) {
     // Multiple writes during one RX stall share the same bracketing samples.
     const bool announced_in_gap = pending_presence != 0;
     while (pending_presence) {
@@ -172,12 +172,12 @@ struct RecircWatch {
       boot_logged = true;
       ESP_LOGW("navien.watch",
           "BOOT up_ms=%lu reset=%d first_ms=%lu first_flags=%02X first_heat=%02X first_sys=%02X "
-          "flags=%02X heat=%02X sys=%02X req=%c other=%u total_tx_on=%lu total_tx_off=%lu total_tx_other=%lu",
+          "flags=%02X heat=%02X sys=%02X req=%c other=%u total_tx_on=%lu total_tx_off=%lu total_tx_other=%lu timing=%s",
           (unsigned long) now, reset_code(), (unsigned long) first_water_ms,
           (unsigned) first_flags, (unsigned) first_heat, (unsigned) first_sys,
           (unsigned) w.recirculation_enabled, (unsigned) w.heating_mode, (unsigned) w.system_status,
           request, (unsigned) other,
-          (unsigned long) total_tx_on, (unsigned long) total_tx_off, (unsigned long) total_tx_other);
+          (unsigned long) total_tx_on, (unsigned long) total_tx_off, (unsigned long) total_tx_other, timing);
     }
     if (!(w.recirculation_enabled & RECIRC_STATUS_FLAG_SCHEDULED_ON)) {
       if (!off) {
@@ -205,7 +205,7 @@ struct RecircWatch {
         "tx_on=%lu tx_off=%lu tx_other=%lu rx_on=%lu present=%lu present_age_ms=%lu "
         "max_gap_ms=%lu crc=%lu bad_len=%lu bad_hdr=%lu water_off=%lu prev_age_ms=%lu "
         "other=%u flags=%02X heat=%02X sys=%02X prev_flags=%02X prev_heat=%02X prev_sys=%02X "
-        "max_rx_wait_ms=%lu short_status=%lu total_tx_on=%lu total_tx_off=%lu total_tx_other=%lu",
+        "max_rx_wait_ms=%lu short_status=%lu total_tx_on=%lu total_tx_off=%lu total_tx_other=%lu timing=%s",
         (unsigned long) now, (unsigned long) (now - window.start), request,
         (unsigned long) (request == '?' ? 0 : now - last_request), tx,
         (unsigned long) (tx == '?' ? 0 : now - last_tx),
@@ -220,7 +220,7 @@ struct RecircWatch {
         (unsigned) w.recirculation_enabled, (unsigned) w.heating_mode, (unsigned) w.system_status,
         (unsigned) window.prev_flags, (unsigned) window.prev_heat, (unsigned) window.prev_sys,
         (unsigned long) window.max_rx_wait_ms, (unsigned long) window.short_status,
-        (unsigned long) total_tx_on, (unsigned long) total_tx_off, (unsigned long) total_tx_other);
+        (unsigned long) total_tx_on, (unsigned long) total_tx_off, (unsigned long) total_tx_other, timing);
     // An explicit ON request followed by an ON write in this window is expected.
     if (request != '1' || tx != '1' || window.tx_on == 0)
       log_history(now, w.recirculation_enabled, announced_in_gap);
