@@ -1,0 +1,43 @@
+# Original NPE-A diagnostics
+
+This branch ports [shinerblue's command mode](https://github.com/htumanyan/navien/pull/96) onto upstream c44e462 with the receive buffer guard and ESPHome logging changes. The main power switch now waits for reported state on boot. Explicit power commands still work. Water bodies require all 34 bytes used by the upstream models, and gas bodies must include the high byte of cumulative space heat usage (36 bytes minimum).
+
+## Selecting the component
+
+For the original NPE-240A, replace the **local external component block** in an existing diagnostic YAML with the following. Keep the same credentials, UART, INFO logging, 768-byte logger buffer, main power removal and command mode settings. Pin the ref to a tested commit for repeat builds.
+
+```yaml
+external_components:
+  - source:
+      type: git
+      url: https://github.com/dropthemic/navien
+      ref: npe-a-diagnostics
+    components: [navien]
+```
+
+Set `command_mode: navilink` on the primary Navien sensor. The optional `command_mode_status` text sensor reports the mode. Auto selects NaviLink on original NPE, and legacy otherwise. The periodic policy retains a 5 s announcement interval, 50 ms minimum observed bus silence and 1 s minimum command spacing. Timing refers to software scheduling. Actual wire times can differ.
+
+Validate, compile and test under supervision before any unattended run. Verify hot water, setpoint, power, mode, connection and a manual OFF and ON cycle. Retain a known working binary and YAML for rollback. Switching a Git ref does not change an installed device until a new build is flashed.
+
+## What the monitor measures
+
+The primary unit's scheduled permission bit arms an OFF window. A rising edge emits one OFF->ON summary. The monitor counts attempted UART writes, not receipt by the heater. Use an independent pump history to verify whether the pump ran. BOOT appears on a valid water sample after 10 s and can be missed by a late API subscriber.
+
+HISTORY follows an edge unless there was an ON request and the last local recirculation write was ON in the same OFF window. Match logs by up_ms. Entries are newest first, in milliseconds.
+
+- p contains up to five presence writes, each as age / interval between valid water reports surrounding that write.
+- w contains up to ten prior water reports as age / raw hex permission flags.
+- crc contains up to five errors as status (S) or control (C), age / delay since last presence write. A dash indicates no known previous write.
+- gap_after_tx flags a water interval of at least 600 ms across a presence write at the edge. It cannot establish packet loss or a collision.
+
+Run `sh tests/run.sh` and `sh tests/test-history.sh` on a workstation with a C++17 compiler. See [field observations](npe-a-observations.md) for the original symptom and validation criteria.
+
+## Example from the upstream water fixture
+
+```text
+F7 05 50 50 90 22 42 00 00 25 14 56 49 49 00 00
+00 00 00 00 88 C2 00 20 02 00 00 00 21 03 99 08
+00 02 00 00 00 00 00 00 65
+```
+
+In WATER_FRAME from tests/frames.h, zero-based byte 5 is 0x22 (34 payload bytes). Byte 8 is 0x00 (idle). Byte 33 is 0x02, so scheduled recirculation is allowed even though the heating mode is idle. These are unscaled bit fields. Byte 40 is the checksum. The length guard runs before any visitor reads fields, including the NHB-H fields at offsets 35 and 39.

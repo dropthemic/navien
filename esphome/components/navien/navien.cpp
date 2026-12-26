@@ -4,6 +4,7 @@
 #include "esphome.h"
 #include "esphome/core/log.h"
 #include "navien.h"
+#include "recirc_watch.h"
 
 namespace esphome {
 namespace navien {
@@ -74,10 +75,12 @@ void NavienBase::send_sh_set_temp_cmd(float temp) {
   if (navien_link_) navien_link_->send_sh_set_temp_cmd(temp);
 }
 void NavienBase::send_scheduled_recirculation_on_cmd() {
+  if (src_ == 0) recirc_watch.requested(true, esphome::millis());
   if (navien_link_) navien_link_->send_scheduled_recirculation_on_cmd();
   this->track_recirc_target_(1);
 }
 void NavienBase::send_scheduled_recirculation_off_cmd() {
+  if (src_ == 0) recirc_watch.requested(false, esphome::millis());
   if (navien_link_) navien_link_->send_scheduled_recirculation_off_cmd();
   this->track_recirc_target_(0);
 }

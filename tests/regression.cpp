@@ -86,6 +86,7 @@ struct Visitor : NavienLinkVisitorI {
 
 struct Link : NavienLink {
   using NavienLink::NavienLink;
+  using NavienLink::checksum;
   size_t queued() const { return cmd_buffer.size(); }
   READ_STATE state() const { return recv_state; }
 };
@@ -149,7 +150,28 @@ static void test_lengths() {
   assert(link.queued() == 1 && uart.writes == 1 && uart.available() == 0);
 }
 
+static void test_short_status() {
+  Uart uart;
+  Link link(&uart);
+  Visitor visitor;
+  link.add_visitor(&visitor);
+  for (auto dst : {PACKET_DST_WATER, PACKET_DST_GAS}) {
+    uint8_t frame[64] = {0xF7, 5, 0x50, dst, 0x90, 0};
+    const unsigned minimum = dst == PACKET_DST_WATER ? 34 : 36;
+    for (unsigned length = 0; length <= minimum; ++length) {
+      uart.size = uart.offset = 0;
+      frame[5] = length;
+      frame[HDR_SIZE + length] = Link::checksum(frame, HDR_SIZE + length, CHECKSUM_SEED_4B);
+      uart.append(frame, HDR_SIZE + length + 1);
+      link.receive();
+      assert((dst == PACKET_DST_WATER ? visitor.water_count : visitor.gas_count)
+             == (length == minimum ? 1u : 0u));
+    }
+  }
+}
+
 static void test_packets() {
+  test_short_status();
   Uart uart;
   Link link(&uart);
   Visitor visitor;
