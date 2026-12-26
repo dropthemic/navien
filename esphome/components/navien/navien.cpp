@@ -51,6 +51,7 @@ void NavienBase::setup() {
   navien_link_ = NavienLink::get_instance(&global_uart_adapter);
   if (navien_link_ != nullptr) {
     navien_link_->add_visitor(this, src_);
+    if (src_ == 0 && command_mode_ == 2) navien_link_->await_primary_model();
   } else {
     ESP_LOGE(TAG, "Failed to acquire NavienLink singleton");
   }
@@ -253,7 +254,8 @@ void NavienBase::check_recirc_target_(bool allowed) {
       // NPE2 and others keep the legacy behaviour, which is verified on them.
       const bool navilink = this->command_mode_ == 2 ||
                             (this->command_mode_ == 0 && this->state.device_type == NPE);
-      this->navien_link_->set_navilink_timing(navilink);
+      if (this->src_ == 0)
+        this->navien_link_->set_navilink_timing(navilink, this->state.device_type == NPE);
       if (this->command_mode_sensor != nullptr) {
         std::string mode = navilink ? "navilink" : "legacy";
         if (this->command_mode_ == 0) mode += " (auto)";

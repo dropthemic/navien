@@ -1,6 +1,6 @@
 # Navien ESPHome Integration 🚀🔥
 
-This branch keeps the periodic NaviLink announcement policy. Read the [NPE-A setup and test guide](doc/npe-a.md) and [observations](doc/npe-a-observations.md) before installing.
+**Experimental timing.** This branch changes when original NPE units send replies and can increase bus traffic. Read the [NPE-A setup and test guide](doc/npe-a.md) and [observations](doc/npe-a-observations.md) before installing.
 
 Take control of your **Navien gas water heater** directly from Home
 Assistant with this ESPHome module!

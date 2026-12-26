@@ -113,6 +113,13 @@ void NavienLink::parse_packet(){
       break;
     }
     parse_status_packet();
+    // Arm only after CRC validation and model detection. Use the body-read
+    // timestamp so a slow visitor cannot extend the reply deadline.
+    if (this->sync_to_status_ && recv_buffer.hdr.src == PACKET_SRC_STATUS) {
+      const auto &h = recv_buffer.hdr;
+      this->reply_pending_ = (h.dst == PACKET_DST_WATER && h.len == sizeof(WATER_DATA)) ||
+                             (h.dst == PACKET_DST_GAS && h.len == sizeof(GAS_DATA));
+    }
     break;
   }
   case PACKET_DIR_CONTROL:
@@ -162,10 +169,12 @@ void NavienLink::receive() {
     if (this->navilink_timing_) this->maybe_transmit();
     return;
   }
-  if (this->navilink_timing_) this->last_rx_ms_ = esphome::millis();
+  this->last_rx_ms_ = esphome::millis();
 
   ESP_LOGV(TAG, "%d bytes available", available);
   while (available) {
+    // Any new bytes invalidate an unused slot, even noise or a partial frame.
+    this->reply_pending_ = false;
     switch (this->recv_state) {
       case INITIAL:
         if (this->seek_to_marker()) {
@@ -221,6 +230,7 @@ void NavienLink::receive() {
           this->on_error();
           return;
         }
+        this->last_rx_ms_ = esphome::millis();
         ESP_LOGV(TAG, "Got Packet => %d bytes", len + HDR_SIZE);
 
         if (this->navilink_timing_) {
@@ -325,25 +335,48 @@ void NavienLink::send_sh_set_temp_cmd(float temp){
   this->send_cmd(cmd, sizeof(DHW_SET_TEMP_CMD_TEMPLATE));
 }
 
-void NavienLink::set_navilink_timing(bool enable){
-  if (enable == this->navilink_timing_) return;
+void NavienLink::set_navilink_timing(bool enable, bool sync_to_status){
+  this->awaiting_model_ = false;
+  const bool sync = enable && sync_to_status;
+  if (enable == this->navilink_timing_ && sync == this->sync_to_status_) return;
   this->navilink_timing_ = enable;
-  ESP_LOGI(TAG, "Command mode: %s", enable ? "navilink (bus-idle timing, tokenized commands)" : "legacy");
+  this->sync_to_status_ = sync;
+  this->reply_pending_ = false;
+  if (sync) {
+    ESP_LOGI(TAG, "Command mode: navilink (NPE status-synchronized timing)");
+  } else {
+    ESP_LOGI(TAG, "Command mode: %s", enable ? "navilink (bus-idle timing, tokenized commands)" : "legacy");
+  }
 }
 
-/**
- * NaviLink-style bus access (command_mode: navilink, or auto on original NPE-A units).
- *
- * The unit answers status polls back to back and the bus has no flow control, so
- * transmitting immediately after a received packet can collide. Mirrors
- * dacarson/NavienManager, which is tested on an NPE-240A:
- *  - transmit only after BUS_SILENCE_MS of silence while not mid-packet
- *  - announce NAVILINK_PRESENT every ANNOUNCE_INTERVAL_MS instead of after every packet
- *  - space control commands at least CMD_SPACING_MS apart
- */
+void NavienLink::send_queued_command(uint32_t now) {
+  const auto &cmd = this->cmd_buffer.back();
+  uart->write_array(cmd.buffer, cmd.len);
+  recirc_watch.written(cmd.buffer, cmd.len, now);
+  this->cmd_buffer.pop_back();
+  ESP_LOGD(TAG, "Sent command, %d left in queue", (int) this->cmd_buffer.size());
+}
+
 void NavienLink::maybe_transmit(){
-  if (this->recv_state != INITIAL || this->other_navilink_installed) return;
+  if (this->awaiting_model_ || this->recv_state != INITIAL || this->other_navilink_installed) return;
   const uint32_t now = esphome::millis();
+  if (this->sync_to_status_) {
+    // NPE captures show one controller frame per status. A command takes the
+    // place of an announcement. Never catch up by writing late or in bursts.
+    const uint32_t idle_ms = now - this->last_rx_ms_;
+    if (!this->reply_pending_ || idle_ms < REPLY_DELAY_MS) return;
+    this->reply_pending_ = false;
+    if (idle_ms > REPLY_DEADLINE_MS || uart->available()) return;
+    if (this->cmd_buffer.empty()) {
+      uart->write_array(NAVILINK_PRESENT, sizeof(NAVILINK_PRESENT));
+      recirc_watch.announced(now);
+    } else {
+      this->send_queued_command(now);
+    }
+    return;
+  }
+
+  // Other models configured for NaviLink retain the periodic idle-bus policy.
   if (now - this->last_rx_ms_ < BUS_SILENCE_MS) return;
   if (this->last_announce_ms_ == 0 || now - this->last_announce_ms_ >= ANNOUNCE_INTERVAL_MS) {
     uart->write_array(NAVILINK_PRESENT, sizeof(NAVILINK_PRESENT));
@@ -353,13 +386,9 @@ void NavienLink::maybe_transmit(){
     return;
   }
   if (!this->cmd_buffer.empty() && (this->last_cmd_ms_ == 0 || now - this->last_cmd_ms_ >= CMD_SPACING_MS)) {
-    NAVIEN_CMD cmd = cmd_buffer.back();
-    cmd_buffer.pop_back();
-    uart->write_array(cmd.buffer, cmd.len);
-    recirc_watch.written(cmd.buffer, cmd.len, now);
+    this->send_queued_command(now);
     this->last_cmd_ms_ = now;
     this->last_rx_ms_ = now;
-    ESP_LOGD(TAG, "Sent command, %d left in queue", (int) this->cmd_buffer.size());
   }
 }
 

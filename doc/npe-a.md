@@ -1,4 +1,4 @@
-# Original NPE-A diagnostics
+# Experimental original NPE-A reply timing
 
 This branch ports [shinerblue's command mode](https://github.com/htumanyan/navien/pull/96) onto upstream c44e462 with the receive buffer guard and ESPHome logging changes. The main power switch now waits for reported state on boot. Explicit power commands still work. Water bodies require all 34 bytes used by the upstream models, and gas bodies must include the high byte of cumulative space heat usage (36 bytes minimum).
 
@@ -11,11 +11,11 @@ external_components:
   - source:
       type: git
       url: https://github.com/dropthemic/navien
-      ref: npe-a-diagnostics
+      ref: npe-a-sync-timing
     components: [navien]
 ```
 
-Set `command_mode: navilink` on the primary Navien sensor. The optional `command_mode_status` text sensor reports the mode. Auto selects NaviLink on original NPE, and legacy otherwise. The periodic policy retains a 5 s announcement interval, 50 ms minimum observed bus silence and 1 s minimum command spacing. Timing refers to software scheduling. Actual wire times can differ.
+Set `command_mode: navilink` on the primary Navien sensor. The optional `command_mode_status` text sensor reports the mode. Auto selects NaviLink on original NPE, and legacy otherwise. This experiment adapts the previous fork’s synchronization work (3f822e3). Forced NaviLink waits for primary model detection. Only original NPE in NaviLink mode uses synchronized replies. A valid primary water or gas report of the expected size opens one slot 75–115 ms after reading its body. New input cancels the slot and a missed deadline skips the reply. One queued command replaces a presence write. Command repetitions can therefore be sent faster than on the periodic branch. Other models forced into NaviLink retain the periodic policy. The mode entity still reads navilink. Verify the synchronized startup log and build ref separately. Timing refers to software scheduling. Actual wire times can differ.
 
 Validate, compile and test under supervision before any unattended run. Verify hot water, setpoint, power, mode, connection and a manual OFF and ON cycle. Retain a known working binary and YAML for rollback. Switching a Git ref does not change an installed device until a new build is flashed.
 

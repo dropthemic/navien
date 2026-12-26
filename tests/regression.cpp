@@ -1,3 +1,4 @@
+#include "esphome/core/log.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -253,12 +254,54 @@ static void test_failures() {
   }
 }
 
+static void test_reply_slots() {
+  Uart uart;
+  Link link(&uart);
+  auto poll = [&](uint32_t t) { esphome::test_now = t; link.receive(); };
+  auto water = [&](uint32_t t) { uart.append(WATER_FRAME, sizeof WATER_FRAME); poll(t); };
+  link.await_primary_model();
+  water(500); poll(600);
+  assert(!uart.writes);
+  link.set_navilink_timing(true, true);
+  water(1000); poll(1074);
+  assert(!uart.writes);
+  poll(1075); poll(1110);
+  assert(uart.writes == 1 && !memcmp(uart.last_write, NAVILINK_PRESENT, sizeof NAVILINK_PRESENT));
+  link.send_scheduled_recirculation_off_cmd();
+  const auto queued = link.queued();
+  water(1200); poll(1316);
+  assert(uart.writes == 1 && link.queued() == queued);
+  uart.append(GAS_FRAME, sizeof GAS_FRAME);
+  poll(1400); poll(1515);
+  assert(uart.writes == 2 && link.queued() == queued - 1 && uart.last_write[11] == 0x10);
+  water(1600);
+  uint8_t noise = 0;
+  uart.append(&noise, 1); poll(1675); poll(1700);
+  uart.append(WATER_FRAME, sizeof WATER_FRAME);
+  uart.input[uart.size - 1] ^= 1;
+  poll(1800); poll(1900);
+  uart.append(CASCADE_WATER_FRAME, sizeof CASCADE_WATER_FRAME); poll(2000); poll(2100);
+  assert(uart.writes == 2);
+  water(UINT32_MAX - 50); poll(30);
+  assert(uart.writes == 3);
+  uart.append(NAVILINK_PRESENT, sizeof NAVILINK_PRESENT); poll(100);
+  water(200); poll(300);
+  assert(uart.writes == 3);
+  Uart fallback;
+  Link periodic(&fallback);
+  periodic.set_navilink_timing(true, false);
+  esphome::test_now = 100;
+  periodic.receive();
+  assert(fallback.writes == 1);
+}
+
 int main(int argc, char **argv) {
   // Bound a regression that leaves receive() looping without making progress.
   alarm(15);
   const char *test = argc > 1 ? argv[1] : "all";
   const bool all = strcmp(test, "all") == 0;
   if (all || strcmp(test, "lengths") == 0) test_lengths();
+  if (all) test_reply_slots();
   if (all || strcmp(test, "packets") == 0) test_packets();
   if (all || strcmp(test, "failures") == 0) test_failures();
   printf("PASS: %s\n", test);
