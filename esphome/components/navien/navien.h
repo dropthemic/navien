@@ -299,6 +299,7 @@ inline const char *navien_log_name(const EntityBase *entity) {
     text_sensor::TextSensor *controller_version_sensor = nullptr;
     text_sensor::TextSensor *panel_version_sensor = nullptr;
     text_sensor::TextSensor *heating_mode_sensor = nullptr;
+    uint8_t reported_device_type_{NO_DEVICE};
     text_sensor::TextSensor *device_type_sensor = nullptr;
     text_sensor::TextSensor *operating_state_sensor = nullptr;
     text_sensor::TextSensor *recirc_mode_sensor = nullptr;
@@ -373,7 +374,7 @@ inline const char *navien_log_name(const EntityBase *entity) {
     /**
      * Helper function to convert device type enum to string
      */
-    static std::string device_type_to_str(DEVICE_TYPE type);
+    static std::string device_type_to_str(uint8_t type);
 
     /**
      * Helper function to convert recirculation mode enum to string

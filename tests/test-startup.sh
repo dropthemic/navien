@@ -95,15 +95,16 @@ int main(int argc, char **argv) {
   uart::UARTComponent u;
   Unit unit;
   binary_sensor::BinarySensor conn, pump;
-  text_sensor::TextSensor timing, mode;
+  text_sensor::TextSensor timing, mode, model;
   sensor::Sensor gas_total;
   unit.set_uart(&u);
+  unit.set_device_type_sensor(&model);
   unit.set_conn_status_sensor(&conn);
   unit.set_recirc_running_sensor(&pump);
   unit.set_gas_total_sensor(&gas_total);
   unit.set_transmission_timing_sensor(&timing);
   unit.set_command_mode_sensor(&mode);
-  unit.set_command_mode(test == "legacy" ? 1 : (test == "forced" || test == "forced-npe") ? 2 : 0);
+  unit.set_command_mode(test == "legacy" ? 1 : (test == "forced" || test == "forced-npe" || test == "forced-unknown") ? 2 : 0);
   unit.setup();
   auto poll = [&](uint32_t t) { tick = t; unit.loop(); };
   auto report = [&](const auto &frame, uint8_t byte8, uint32_t t) {
@@ -123,6 +124,23 @@ int main(int argc, char **argv) {
   report(GAS_FRAME, 0, 200);
   poll(300);
   assert(timing.state == "awaiting_model" && u.out.empty());
+  if (test == "unknown" || test == "forced-unknown") {
+    unit.update();
+    assert(model.state == "No Device");
+    report(GAS_FRAME, 17, 320);
+    unit.update();
+    assert(model.state == "Unknown (17)");
+    report(GAS_FRAME, 255, 350);
+    unit.update();
+    assert(model.state == "Unknown (255)");
+    poll(450);
+    assert(timing.state == "awaiting_model" && u.out.empty());
+    report(GAS_FRAME, NPE, 500);
+    unit.update();
+    assert(model.state == "NPE");
+    assert(timing.state == (EXPECT_SYNC ? "status_synchronized" : "periodic"));
+    return 0;
+  }
   if (test == "expired") {
     report(GAS_FRAME, NPE, 8100);
     assert(unit.recirc_target_ == -1);
@@ -168,7 +186,7 @@ int main(int argc, char **argv) {
 CPP
 "${CXX:-c++}" -std=c++17 -g -DEXPECT_SYNC=0 -I"$tmp" -I. -I"$src" \
   "$src/navien.cpp" "$src/navien_link.cpp" "$tmp/test.cpp" -o "$tmp/test"
-for scenario in npe auto-other forced forced-npe legacy expired; do
+for scenario in npe auto-other forced forced-npe legacy expired unknown forced-unknown; do
   "$tmp/test" "$scenario"
 done
 echo "Startup and connection checks passed"
